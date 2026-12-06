@@ -9,3 +9,4 @@ jukebox/cache/
 
 __pycache__/
 .pytest_cache/
+jukebox/stop.flag

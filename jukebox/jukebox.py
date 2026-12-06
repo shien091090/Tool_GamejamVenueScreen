@@ -23,6 +23,7 @@ HERE = Path(__file__).parent
 PROFILE = HERE / "chrome-profile"   # 專用的 Chrome 設定檔, 登入狀態存在這裡
 STATE = HERE / "state.json"         # 排隊清單存檔, 重啟後接著播
 STATE_MAX_AGE = 30 * 60             # 存檔超過這麼久 (秒) 就不接續, 免得補處理一大堆舊留言
+STOP = HERE / "stop.flag"           # 控制台要求停止的訊號檔
 
 
 def log(msg):
@@ -199,6 +200,7 @@ class Jukebox:
 async def main():
     sys.stdout.reconfigure(encoding="utf-8")
     probe = "--probe" in sys.argv
+    STOP.unlink(missing_ok=True)   # 上次沒清掉的停止訊號不算數
     cfg_path = HERE / "config.json"
     if not cfg_path.exists():   # 第一次使用: 從範本複製一份, 請使用者填好再啟動
         cfg_path.write_text((HERE / "config.example.json").read_text(encoding="utf-8"), encoding="utf-8")
@@ -238,9 +240,9 @@ async def main():
             await slack.mark_existing_as_read()
         box.save_state()
         asyncio.create_task(box.player_loop())
-        log("點播機啟動！在頻道輸入「點播/點歌 歌名」「切歌」「目前清單」。按 Ctrl+C 結束。")
+        log("點播機啟動！在頻道輸入「點播/點歌 歌名」「切歌」「目前清單」。")
         try:
-            while True:
+            while not STOP.exists():   # 控制台按「停止」時會建立這個檔案
                 try:
                     fresh = await slack.new_messages(log)
                     for m in fresh:
@@ -250,8 +252,10 @@ async def main():
                 except Exception as e:
                     log(f"讀訊息時出錯 (會自動重試): {e}")
                 await asyncio.sleep(cfg.get("poll_seconds", 3))
+            log("收到停止指令, 關閉點播機")
         finally:
             box.player.skip()
+            STOP.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

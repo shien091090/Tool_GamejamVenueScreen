@@ -1,14 +1,14 @@
-"""點播畫面的小伺服器: 提供 web/player.html、倒數計時頁 (/countdown), 以及 /state (點播機存的 state.json + 伺服器時間)。
-跟點播機分開跑, 只讀檔不寫檔, 開關它都不影響點歌。
+"""倒數計時畫面的小伺服器: 提供倒數頁 (/countdown), 以及 /state (點播機存的 state.json + 伺服器時間)。
+只讀檔不寫檔, 開關它都不影響點歌。平常由控制台 (panel.py) 在背景啟動。
 
-用法: python viewer.py  → 瀏覽器打開 http://127.0.0.1:8770 (埠號可在 config.json 的 viewer_port 改)
-      python viewer.py --countdown  → 打開倒數計時頁
+單獨測試: python viewer.py  → 瀏覽器打開 http://127.0.0.1:8770/countdown (埠號在 config.json 的 viewer_port)
 """
 import json
 import sys
+import threading
 import time
 import webbrowser
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -27,51 +27,64 @@ def load_port() -> int:
     return DEFAULT_PORT
 
 
-class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **kw):
-        super().__init__(*a, directory=str(HERE / "web"), **kw)
+def read_state() -> dict:
+    try:
+        data = json.loads(STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data.pop("last_key", None)
+    data["now"] = time.time()
+    # 舊版點播機沒存開始時間: 用「這個畫面第一次看到這首歌」的時間代替
+    cur = data.get("current")
+    if cur and not data.get("current_started"):
+        if _seen.get("vid") != cur["video_id"]:
+            _seen.update(vid=cur["video_id"], at=time.time())
+        data["current_started"] = _seen["at"]
+    return data
 
-    def _send(self, body: bytes, ctype: str):
-        self.send_response(200)
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code: int, body: bytes, ctype: str, extra=()):
+        self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")   # 讓倒數計時網頁 (直接開本機檔案時) 也能讀
+        self.send_header("Access-Control-Allow-Origin", "*")   # 讓直接開本機檔案的倒數頁也能讀
+        for k, v in extra:
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/state":
-            try:
-                data = json.loads(STATE.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                data = {}
-            data.pop("last_key", None)
-            data["now"] = time.time()
-            # 舊版點播機沒存開始時間: 用「這個畫面第一次看到這首歌」的時間代替
-            cur = data.get("current")
-            if cur and not data.get("current_started"):
-                if _seen.get("vid") != cur["video_id"]:
-                    _seen.update(vid=cur["video_id"], at=time.time())
-                data["current_started"] = _seen["at"]
-            self._send(json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
-            return
-        if path in ("/countdown", "/countdown/"):
-            self._send(COUNTDOWN.read_bytes(), "text/html; charset=utf-8")
-            return
-        if path == "/":
-            self.path = "/player.html"
-        super().do_GET()
+            self._send(200, json.dumps(read_state(), ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        elif path in ("/countdown", "/countdown/"):
+            self._send(200, COUNTDOWN.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/":
+            self._send(302, b"", "text/plain", [("Location", "/countdown")])
+        else:
+            self._send(404, b"not found", "text/plain")
 
     def log_message(self, *a):   # 不要每秒洗一行紀錄
         pass
 
 
+def start_server(port: int) -> ThreadingHTTPServer:
+    """在背景執行緒啟動; 埠號被佔用時丟 OSError"""
+    ThreadingHTTPServer.allow_reuse_address = False   # Windows 上不關掉的話, 兩個程式可以搶同一個埠
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     port = load_port()
-    url = f"http://127.0.0.1:{port}"
-    print(f"點播畫面: {url}   倒數計時: {url}/countdown   (關掉這個視窗就停止)")
-    if "--no-open" not in sys.argv:
-        webbrowser.open(url + "/countdown" if "--countdown" in sys.argv else url)
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    url = f"http://127.0.0.1:{port}/countdown"
+    print(f"倒數計時: {url}  (關掉這個視窗就停止)")
+    srv = start_server(port)
+    webbrowser.open(url)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        srv.shutdown()
