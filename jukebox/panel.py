@@ -8,6 +8,7 @@
 
 用法: 雙擊根目錄的「開啟控制台.bat」
 """
+import importlib
 import json
 import os
 import queue
@@ -21,6 +22,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import deps
 from slack_web import parse_thread_link
 import viewer
 
@@ -34,18 +36,18 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FONT = ("Microsoft JhengHei UI", 10)
 
 
-def python_exe() -> str:
-    """控制台用 pythonw 開 (沒有黑色視窗), 但點播機要用 python.exe 才讀得到它的輸出"""
-    exe = Path(sys.executable)
-    console = exe.with_name("python.exe")
-    return str(console if console.exists() else exe)
-
-
 def load_config() -> dict:
     cfg = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     if CONFIG.exists():
         cfg.update(json.loads(CONFIG.read_text(encoding="utf-8")))
     return cfg
+
+
+def update_config(**kv):
+    """只改指定欄位, 其他照舊 (不做檢查, 給自動偵測用)"""
+    cfg = load_config()
+    cfg.update(kv)
+    CONFIG.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 class Panel:
@@ -55,6 +57,7 @@ class Panel:
         self.proc_kind = ""       # "run" / "probe"
         self.server = None        # 倒數畫面伺服器
         self.server_port = None
+        self.installing = False   # 正在安裝 mpv / yt-dlp 等, 期間不能啟動點播機
         self.lines = queue.Queue()
         root.title("Game Jam 現場控制台")
         root.option_add("*Font", FONT)
@@ -63,6 +66,7 @@ class Panel:
         self.fill(load_config())
         self.refresh()
         root.after(200, self.pump)
+        root.after(300, self.check_deps)
 
     # ---------- 畫面 ----------
     def build(self):
@@ -150,12 +154,15 @@ class Panel:
         self.log_text.configure(state="disabled")
 
     def refresh(self):
-        running = self.proc is not None
+        busy = self.proc is not None or self.installing
         self.btn_run.configure(text="■ 停止點播機" if self.proc_kind == "run" else "▶ 啟動點播機",
-                               state="disabled" if self.proc_kind == "probe" else "normal")
-        self.btn_probe.configure(state="disabled" if running else "normal")
-        self.btn_switch.configure(state="disabled" if running else "normal")
-        parts = ["點播機: " + {"run": "執行中", "probe": "檢查連線中"}.get(self.proc_kind, "已停止")]
+                               state="disabled" if self.proc_kind == "probe" or self.installing else "normal")
+        self.btn_probe.configure(state="disabled" if busy else "normal")
+        self.btn_switch.configure(state="disabled" if busy else "normal")
+        if self.installing:
+            parts = ["正在安裝必要程式…"]
+        else:
+            parts = ["點播機: " + {"run": "執行中", "probe": "檢查連線中"}.get(self.proc_kind, "已停止")]
         if self.server:
             parts.append(f"倒數畫面: http://127.0.0.1:{self.server_port}/countdown")
         self.status.set("    ".join(parts))
@@ -196,7 +203,7 @@ class Panel:
     def spawn(self, kind, *args):
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
         self.proc = subprocess.Popen(
-            [python_exe(), "jukebox.py", *args], cwd=HERE, env=env, creationflags=NO_WINDOW,
+            [deps.console_python(), "jukebox.py", *args], cwd=HERE, env=env, creationflags=NO_WINDOW,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         self.proc_kind = kind
         proc = self.proc
@@ -215,7 +222,9 @@ class Panel:
                 item = self.lines.get_nowait()
             except queue.Empty:
                 break
-            if isinstance(item, subprocess.Popen):
+            if callable(item):   # 背景執行緒要求在畫面執行緒做的事
+                item()
+            elif isinstance(item, subprocess.Popen):
                 if item is self.proc:
                     self.log(f"—— 點播機已結束 (代碼 {item.returncode}) ——" if self.proc_kind == "run" else "—— 連線檢查結束 ——")
                     self.proc, self.proc_kind = None, ""
@@ -262,6 +271,57 @@ class Panel:
             force()
         else:
             self.root.after(STOP_WAIT * 1000, force)
+
+    # ---------- 必要程式檢查 ----------
+    def check_deps(self, after_install=False):
+        """檢查 mpv、yt-dlp、Python 套件、Chrome; 找到的位置自動填進設定, 缺的詢問要不要安裝"""
+        importlib.invalidate_caches()   # 剛用 pip 裝好的套件才看得到
+        r = deps.check({"mpv_path": self.v["mpv_path"].get(), "ytdlp_path": self.v["ytdlp_path"].get()})
+        found = {k: r[name] for k, name in (("mpv_path", "mpv"), ("ytdlp_path", "ytdlp")) if r[name]}
+        changed = {k: p for k, p in found.items() if p != self.v[k].get()}
+        for k, p in changed.items():
+            self.v[k].set(p)
+        if changed:
+            update_config(**changed)
+        cmds = deps.install_commands(r)
+        if not cmds:
+            self.log("必要程式檢查: mpv、yt-dlp、Python 套件都已安裝")
+        if not r["chrome"]:
+            messagebox.showwarning("缺少 Google Chrome", "點播機要用 Google Chrome 開 Slack, 這台電腦沒找到。\n"
+                                   "請到 https://www.google.com/chrome/ 下載安裝")
+        if not cmds:
+            return
+        names = (["mpv"] if not r["mpv"] else []) + (["yt-dlp"] if not r["ytdlp"] else []) + r["modules"]
+        if after_install:
+            messagebox.showerror("安裝沒有完成", f"還是找不到: {', '.join(names)}\n請看下方訊息區的錯誤, 或照 README.txt 手動安裝")
+            return
+        if not r["mpv"] and not deps.has_winget():
+            messagebox.showerror("缺少 mpv", "這台電腦沒有 winget, 沒辦法自動安裝 mpv。\n"
+                                 "請到 https://mpv.io/installation/ 下載, 再在設定裡選 mpv 位置")
+            cmds = [c for c in cmds if c[1][0] != "winget"]
+            if not cmds:
+                return
+        steps = "\n".join(f"・{desc}" for desc, _ in cmds)
+        if not messagebox.askyesno("缺少必要程式", f"點播機需要但這台電腦還沒裝: {', '.join(names)}\n\n"
+                                   f"要現在自動安裝嗎? 會執行:\n{steps}\n\n需要幾分鐘, 進度顯示在下方訊息區"):
+            self.log("略過安裝: 缺少 " + ", ".join(names) + ", 點播機可能無法執行")
+            return
+        self.installing = True
+        self.refresh()
+
+        def work():
+            for desc, cmd in cmds:
+                self.lines.put(f"—— {desc} ——")
+                ok = deps.run(cmd, lambda s: self.lines.put(s))
+                self.lines.put(f"—— {desc}: {'完成' if ok else '失敗'} ——")
+            self.lines.put(self.install_done)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def install_done(self):
+        self.installing = False
+        self.refresh()
+        self.check_deps(after_install=True)
 
     # ---------- 倒數畫面 ----------
     def open_countdown(self):

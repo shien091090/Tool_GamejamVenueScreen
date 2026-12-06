@@ -19,12 +19,18 @@ Game Jam 現場用的兩樣工具, 全部從一個「控制台」小視窗操作
 
 1. 安裝 Python 3 (https://www.python.org/), 安裝時勾選「Add python.exe to PATH」
 2. 安裝 Google Chrome
-3. 安裝 mpv 播放器 (https://mpv.io/)
-4. 開 PowerShell 或命令提示字元, 執行:
+3. 雙擊「開啟控制台.bat」。控制台一打開會自動檢查其他必要程式:
+     mpv (播放器)、yt-dlp (下載工具)、playwright 與 ytmusicapi (Python 套件)
+   缺的話會跳視窗詢問, 按「是」就自動安裝 (mpv 用 winget, 其他用 pip),
+   進度顯示在下方訊息區, 大約幾分鐘。找到的程式位置會自動填進設定
+4. 照下一節填好 Slack 頻道網址
+
+自動安裝失敗時, 可以手動安裝:
 
      pip install playwright ytmusicapi yt-dlp
+     winget install --id shinchiro.mpv --exact
 
-5. 雙擊「開啟控制台.bat」, 照下一節填好設定
+   (沒有 winget 的電腦, mpv 到 https://mpv.io/installation/ 下載, 再在控制台選 mpv 位置)
 
 
 二、控制台
@@ -37,13 +43,16 @@ Game Jam 現場用的兩樣工具, 全部從一個「控制台」小視窗操作
   對話串連結       只監看某個對話串時填 (推薦, 回覆不會洗版頻道):
                    在那則訊息上按「⋯」→「複製連結」貼上。留空就是監看整個頻道
   音量             0–100
-  幾秒讀一次訊息   預設 3 秒
+  幾秒讀一次訊息   預設 3 秒。做法是讀 Chrome 裡 Slack 網頁上顯示的訊息文字,
+                   不用 AI、不呼叫 Slack API, 不花任何費用
   換下一首時在 Slack 發「現在播放」
                    勾起來的話, 一首播完換下一首時會在 Slack 通知
-  倒數畫面埠號     預設 8770, 被別的程式佔用時才要改
+  倒數畫面埠號     倒數畫面網址 http://127.0.0.1:8770/countdown 裡的號碼, 預設 8770,
+                   換電腦也不用改。只有被別的程式佔用時才要換。
+                   注意: 倒數的時間點設定是照網址分開存的, 換號碼後要重新設定時間點
   mpv 位置 / yt-dlp 位置
-                   播放器與下載工具的位置, 可按「瀏覽…」選。
-                   yt-dlp 用 pip 裝的話填 yt-dlp 就好
+                   播放器與下載工具的位置。開控制台時會自動找並填入,
+                   找不到才需要按「瀏覽…」手動選
 
   設定存在 jukebox\config.json (不進 git)。點播機執行中改的設定, 要停止再啟動才會套用。
 
