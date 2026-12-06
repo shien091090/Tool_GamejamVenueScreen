@@ -69,9 +69,18 @@ def parse_thread_link(link: str):
     return (m.group(1), f"{m.group(2)}.{m.group(3)}") if m else (None, None)
 
 
+class ChromeClosed(Exception):
+    """點播機的 Chrome 視窗被關掉了"""
+
+
+class Stopped(Exception):
+    """控制台要求停止"""
+
+
 class SlackWeb:
-    def __init__(self, page, channel_url: str, thread_link: str = ""):
+    def __init__(self, page, channel_url: str, thread_link: str = "", should_stop=lambda: False):
         self.page = page
+        self.should_stop = should_stop
         self.channel_url = channel_url.rstrip("/")
         chan, self.thread_ts = parse_thread_link(thread_link)
         self.thread = bool(self.thread_ts)
@@ -82,18 +91,30 @@ class SlackWeb:
         self._logged_in_once = False
         self._post_lock = asyncio.Lock()
 
+    def check_alive(self):
+        """Chrome 被關掉或控制台要求停止時丟例外, 不要卡在無止盡的等待裡"""
+        if self.page.is_closed():
+            raise ChromeClosed()
+        if self.should_stop():
+            raise Stopped()
+
     async def _read(self):
         return await self.page.evaluate(
             _READ_JS, [SEL_ITEM, SEL_TEXT, SEL_SENDER, SEL_INPUT, SEL_THREAD_PANE, self.thread_ts or ""])
 
     async def open(self, log):
-        await self.page.goto(self.url)
+        try:
+            await self.page.goto(self.url)
+        except Exception:
+            self.check_alive()   # Chrome 被關掉造成的就改丟 ChromeClosed
+            raise
         await self.wait_ready(log)
 
     async def wait_ready(self, log):
         """等到訊息和輸入框都出現 (第一次要使用者自己在視窗裡登入)"""
         waited = 0
         while True:
+            self.check_alive()
             try:
                 if await self._read():
                     self._logged_in_once = True
@@ -121,6 +142,7 @@ class SlackWeb:
         self.last_key = max((m["key"] for m in msgs), key=_ts, default="0.0")
 
     async def new_messages(self, log):
+        self.check_alive()
         msgs = await self._read()
         if msgs is None:
             # 對話串面板被關掉或頁面跑掉了。先等一下, 免得有人正在這個視窗裡操作就被拉回去

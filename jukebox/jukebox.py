@@ -17,13 +17,14 @@ from ytmusicapi import YTMusic
 
 from core import Song, SongQueue, parse_command, pick_best
 from player import STALL_GRACE, UNKNOWN_LIMIT, Player, duration_seconds
-from slack_web import SlackWeb
+from slack_web import ChromeClosed, SlackWeb, Stopped
 
 HERE = Path(__file__).parent
 PROFILE = HERE / "chrome-profile"   # 專用的 Chrome 設定檔, 登入狀態存在這裡
 STATE = HERE / "state.json"         # 排隊清單存檔, 重啟後接著播
 STATE_MAX_AGE = 30 * 60             # 存檔超過這麼久 (秒) 就不接續, 免得補處理一大堆舊留言
 STOP = HERE / "stop.flag"           # 控制台要求停止的訊號檔
+PROBE_TIMEOUT = 5 * 60              # 連線檢查最多等幾秒 (含第一次登入的時間)
 
 
 def log(msg):
@@ -221,41 +222,53 @@ async def main():
                   "--disable-backgrounding-occluded-windows"],
         )
         page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-        slack = SlackWeb(page, url, cfg.get("thread_link", ""))
+        slack = SlackWeb(page, url, cfg.get("thread_link", ""), should_stop=STOP.exists)
         log("監看對話串" if slack.thread else "監看整個頻道")
-        await slack.open(log)
-
-        if probe:
-            msgs = await slack.read_visible()
-            log(f"讀到 {len(msgs)} 則訊息, 其中有文字的 {sum(1 for m in msgs if m['text'].strip())} 則")
-            for m in msgs[-3:]:
-                log(f"  {m['key']} | {m['sender'] or '(沒抓到名字)'} | {m['text'].strip()[:40]}")
-            log("檢查完成, 10 秒後關閉")
-            await asyncio.sleep(10)
-            await ctx.close()
-            return
-
-        box = Jukebox(cfg, slack)
-        if not box.load_state():
-            await slack.mark_existing_as_read()
-        box.save_state()
-        asyncio.create_task(box.player_loop())
-        log("點播機啟動！在頻道輸入「點播/點歌 歌名」「切歌」「目前清單」。")
+        box = None
         try:
-            while not STOP.exists():   # 控制台按「停止」時會建立這個檔案
+            if probe:
+                await asyncio.wait_for(slack.open(log), PROBE_TIMEOUT)
+                msgs = await slack.read_visible()
+                log(f"讀到 {len(msgs)} 則訊息, 其中有文字的 {sum(1 for m in msgs if m['text'].strip())} 則")
+                for m in msgs[-3:]:
+                    log(f"  {m['key']} | {m['sender'] or '(沒抓到名字)'} | {m['text'].strip()[:40]}")
+                log("檢查完成, 10 秒後關閉")
+                await asyncio.sleep(10)
+                return
+
+            await slack.open(log)
+            box = Jukebox(cfg, slack)
+            if not box.load_state():
+                await slack.mark_existing_as_read()
+            box.save_state()
+            asyncio.create_task(box.player_loop())
+            log("點播機啟動！在頻道輸入「點播/點歌 歌名」「切歌」「目前清單」。")
+            while True:
                 try:
                     fresh = await slack.new_messages(log)
                     for m in fresh:
                         await box.handle(m)
                     if fresh:
                         box.save_state()
+                except (ChromeClosed, Stopped):
+                    raise
                 except Exception as e:
                     log(f"讀訊息時出錯 (會自動重試): {e}")
                 await asyncio.sleep(cfg.get("poll_seconds", 3))
-            log("收到停止指令, 關閉點播機")
+        except ChromeClosed:
+            log("Chrome 視窗被關掉了, " + ("連線檢查中止" if probe else "點播機結束。要繼續點歌請重新啟動"))
+        except Stopped:
+            log("收到停止指令, " + ("連線檢查中止" if probe else "關閉點播機"))
+        except asyncio.TimeoutError:
+            log(f"檢查逾時: {PROBE_TIMEOUT // 60} 分鐘內還沒讀到訊息。請確認已登入 Slack, 且頻道網址、對話串連結正確")
         finally:
-            box.player.skip()
+            if box:
+                box.player.skip()
             STOP.unlink(missing_ok=True)
+            try:
+                await ctx.close()
+            except Exception:
+                pass   # 使用者自己關掉 Chrome 時, 這裡可能已經關了
 
 
 if __name__ == "__main__":

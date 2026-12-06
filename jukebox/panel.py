@@ -155,8 +155,8 @@ class Panel:
 
     def refresh(self):
         busy = self.proc is not None or self.installing
-        self.btn_run.configure(text="■ 停止點播機" if self.proc_kind == "run" else "▶ 啟動點播機",
-                               state="disabled" if self.proc_kind == "probe" or self.installing else "normal")
+        self.btn_run.configure(text={"run": "■ 停止點播機", "probe": "■ 停止檢查"}.get(self.proc_kind, "▶ 啟動點播機"),
+                               state="disabled" if self.installing else "normal")
         self.btn_probe.configure(state="disabled" if busy else "normal")
         self.btn_switch.configure(state="disabled" if busy else "normal")
         if self.installing:
@@ -234,7 +234,7 @@ class Panel:
         self.root.after(200, self.pump)
 
     def toggle_run(self):
-        if self.proc_kind == "run":
+        if self.proc:   # 執行中或檢查中: 這顆按鈕就是停止
             self.stop()
             return
         if self.save(quiet=True) is None:
