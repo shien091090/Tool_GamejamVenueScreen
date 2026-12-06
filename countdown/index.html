@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yile Game Jam 倒數計時</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Huninn&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#FFF4E0; --card:#FFFAF0; --ink:#2A1A5E; --ink2:#5A4A8A;
+    --yellow:#FFD23F; --coral:#FF6B4A; --teal:#2EC4B6;
+    --line:max(4px,.35vw); --shadow:max(6px,.6vw);
+    --zh:"Huninn","微軟正黑體","Microsoft JhengHei",sans-serif;
+    --en:"Fredoka","Huninn","微軟正黑體",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--zh)}
+  body.idle{cursor:none}
+  body::before{ /* 點點底紋 */
+    content:"";position:fixed;inset:0;pointer-events:none;
+    background-image:radial-gradient(rgba(42,26,94,.10) 1.2px,transparent 1.4px);
+    background-size:2.2vw 2.2vw;
+  }
+
+  /* ---------- 舞台 ---------- */
+  #stage{position:fixed;inset:0;bottom:var(--musicH,0px);z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4vh 4vw;gap:3.5vh}
+  .topbar{position:absolute;top:4vh;left:4vw;right:4vw;display:flex;justify-content:space-between;align-items:center}
+  .pill{
+    font-family:var(--en);font-weight:700;letter-spacing:.12em;
+    background:var(--ink);color:var(--yellow);border-radius:999px;
+    padding:.5vh 1.6vw;font-size:clamp(16px,2vw,48px);
+  }
+  .at{
+    font-family:var(--en);font-weight:700;font-size:clamp(18px,2.6vw,64px);
+    background:var(--card);border:var(--line) solid var(--ink);border-radius:1.2vw;
+    box-shadow:var(--shadow) var(--shadow) 0 var(--ink);padding:.4vh 1.4vw;
+  }
+  .at small{font-family:var(--zh);font-size:.6em;color:var(--ink2);margin-left:.4em}
+
+  #title{
+    text-align:center;white-space:nowrap;line-height:1.15;
+    font-family:var(--zh);font-weight:400;color:var(--ink);
+  }
+  #title .ch{display:inline-block;animation:bob 2.4s ease-in-out infinite;will-change:transform}
+  #title .sp{display:inline-block;width:.35em}
+  @keyframes bob{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-.08em) rotate(-2deg)}75%{transform:translateY(.04em) rotate(2deg)}}
+
+  /* 主角: 開始時間 */
+  #timeCard{
+    position:relative;background:var(--card);border:var(--line) solid var(--ink);border-radius:2.4vw;
+    box-shadow:calc(var(--shadow)*1.6) calc(var(--shadow)*1.6) 0 var(--ink);
+    padding:0 3.5vw;animation:sway 4s ease-in-out infinite;
+  }
+  #timeBig{font-family:var(--en);font-weight:600;line-height:1.08;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #timeBig .c{display:inline-block;transform:translateY(-.06em);color:var(--coral)}
+  @keyframes sway{0%,100%{transform:rotate(-1deg)}50%{transform:rotate(1deg) translateY(-.6vh)}}
+
+  /* 配角: 小小的倒數 */
+  #countRow{display:flex;align-items:baseline;gap:.5em;font-size:clamp(20px,5.5vh,72px);color:var(--ink2);
+    padding:.1em .8em;border-radius:999px;transition:background .4s,color .4s}
+  #sub{font-size:.6em;letter-spacing:.1em}
+  #clock{font-family:var(--en);font-weight:600;display:flex;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #clock .d{display:inline-block;width:.6em;text-align:center}
+  #clock .c{display:inline-block;width:.3em;text-align:center}
+
+  /* 快到了: 只讓小倒數變色, 不搶畫面 */
+  body.warn #countRow{background:var(--yellow);color:var(--ink)}
+  body.hurry #countRow{background:var(--coral);color:var(--card)}
+
+  /* 時間到 */
+  #nowBanner{display:none;font-family:var(--zh);color:var(--card);background:var(--coral);border:var(--line) solid var(--ink);
+    border-radius:2.4vw;box-shadow:calc(var(--shadow)*1.6) calc(var(--shadow)*1.6) 0 var(--ink);padding:1vh 4vw;white-space:nowrap;
+    animation:jelly 1.2s ease-in-out infinite}
+  body.now #timeCard,body.now #countRow{display:none}
+  body.now #nowBanner{display:block}
+  @keyframes jelly{0%,100%{transform:scale(1) rotate(-2deg)}30%{transform:scale(1.08,.94) rotate(2deg)}60%{transform:scale(.96,1.05) rotate(-1deg)}}
+
+  /* 結束 */
+  body.done #timeCard,body.done #countRow,body.done .at{display:none}
+
+  /* 裝飾星星 */
+  .star{position:fixed;pointer-events:none;animation:float 6s ease-in-out infinite}
+  .star svg{width:100%;height:100%;display:block;animation:spin 14s linear infinite}
+  @keyframes float{50%{transform:translateY(-2.2vh)}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .burst{position:fixed;pointer-events:none;z-index:5;animation:burst 1.6s cubic-bezier(.2,.7,.3,1) forwards}
+  @keyframes burst{to{transform:translate(var(--dx),var(--dy)) rotate(var(--r)) scale(.3);opacity:0}}
+
+  /* ---------- 控制鈕 ---------- */
+  #tools{position:fixed;right:1.5vw;bottom:calc(var(--musicH,0px) + 2vh);display:flex;gap:10px;z-index:20;transition:opacity .4s}
+
+  /* ---------- 最下方的點播資訊列 (點播畫面小程式有開才出現) ---------- */
+  body.music{--musicH:12vh}
+  #music{position:fixed;left:2vw;right:2vw;bottom:1.6vh;height:calc(12vh - 2.6vh);z-index:3;display:none;align-items:center;gap:1.6vw;
+    padding:0 1.6vw;background:var(--card);border:var(--line) solid var(--ink);border-radius:1.4vw;
+    box-shadow:var(--shadow) var(--shadow) 0 var(--ink);font-size:clamp(14px,3vh,40px)}
+  body.music #music{display:flex}
+  #music .mpill{flex:none;display:inline-flex;align-items:center;gap:.5em;font-family:var(--en);font-weight:700;letter-spacing:.1em;
+    background:var(--ink);color:var(--yellow);border-radius:999px;padding:.25em .9em;font-size:.75em}
+  #music .eq{display:inline-flex;align-items:flex-end;gap:.12em;height:.9em}
+  #music .eq i{display:block;width:.18em;background:var(--yellow);border-radius:.1em;animation:meq 1s ease-in-out infinite}
+  #music .eq i:nth-child(2){animation-delay:-.3s}#music .eq i:nth-child(3){animation-delay:-.6s}
+  @keyframes meq{0%,100%{height:25%}50%{height:100%}}
+  #mCover{flex:none;height:72%;aspect-ratio:1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;border:var(--line) solid var(--ink);background:var(--yellow);
+    animation:spin 8s linear infinite}
+  #mCover img{width:100%;height:100%;object-fit:cover;transform:scale(1.34);display:block}
+  #mInfo{flex:1;min-width:0;display:flex;flex-direction:column;gap:.5vh}
+  #mTitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #mTitle small{color:var(--ink2);font-size:.75em;margin-left:.6em}
+  #mBarRow{display:flex;align-items:center;gap:.8em;font-family:var(--en);font-weight:600;font-size:.6em;color:var(--ink2)}
+  #mBar{flex:1;height:1.1vh;min-height:6px;background:#fff;border:2px solid var(--ink);border-radius:999px;overflow:hidden}
+  #mFill{height:100%;width:0;background:var(--coral)}
+  #mQueue{flex:none;font-size:.8em;background:var(--teal);color:var(--card);border:var(--line) solid var(--ink);border-radius:999px;padding:.2em .9em;white-space:nowrap}
+  #mEmpty{display:none;flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:mbob 2.4s ease-in-out infinite}
+  #mEmpty b{background:#fff;border:2px solid var(--ink);padding:.05em .4em;border-radius:.3em;font-weight:400}
+  @keyframes mbob{50%{transform:translateY(-.4vh)}}
+  body.music-empty #music{background:var(--yellow)}
+  body.music-empty #mCover,body.music-empty #mInfo,body.music-empty #mQueue,body.music-empty #music .mpill{display:none}
+  body.music-empty #mEmpty{display:block}
+  body.idle #tools{opacity:0;pointer-events:none}
+  .btn{font-family:var(--zh);font-size:16px;color:var(--ink);background:var(--card);border:3px solid var(--ink);border-radius:12px;
+    box-shadow:4px 4px 0 var(--ink);padding:8px 14px;cursor:pointer}
+  .btn:hover{background:var(--yellow)}
+  .btn:active{transform:translate(2px,2px);box-shadow:2px 2px 0 var(--ink)}
+  .btn.danger{background:#fff;color:var(--coral)}
+
+  /* ---------- 設定面板 ---------- */
+  #panel{position:fixed;top:0;right:0;height:100%;width:min(620px,96vw);background:var(--card);border-left:4px solid var(--ink);
+    z-index:30;transform:translateX(105%);transition:transform .3s;display:flex;flex-direction:column;font-size:16px}
+  #panel.open{transform:none}
+  #panel header{display:flex;justify-content:space-between;align-items:center;padding:18px 20px;border-bottom:3px solid var(--ink)}
+  #panel h2{font-size:24px}
+  #panel .body{flex:1;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+  #panel label{font-size:14px;color:var(--ink2)}
+  #panel input{font-family:var(--zh);font-size:16px;color:var(--ink);border:2px solid var(--ink);border-radius:8px;padding:6px 8px;background:#fff;min-width:0}
+  .row{display:grid;grid-template-columns:200px 1fr auto;gap:8px;align-items:center}
+  .row{padding-bottom:10px;border-bottom:2px dashed rgba(42,26,94,.25)}
+  .row.past input{opacity:.45}
+  .row.cur input[type=text]:not(.tip){background:var(--yellow)}
+  .row .tipline{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);cursor:pointer}
+  .row .tipline input{width:18px;height:18px;accent-color:var(--ink)}
+  .row input.tip{grid-column:2 / 4;font-size:14px}
+  .row input.tip:disabled{opacity:.4}
+
+  /* 對話框 */
+  #mid{display:flex;align-items:center;justify-content:center;gap:3vw}
+  #bubble{display:none;position:relative;background:var(--yellow);color:var(--ink);border:var(--line) solid var(--ink);
+    border-radius:1.2vw;box-shadow:calc(var(--shadow)*.7) calc(var(--shadow)*.7) 0 var(--ink);padding:1.6vh 1.2vw 1.1vh;
+    line-height:1.4;animation:bubbleIn .5s cubic-bezier(.3,1.6,.5,1),bubbleBob 3.2s ease-in-out .5s infinite}
+  body.tip #bubble{display:block}
+  body.done #bubble{display:none}
+  #bubble::after{content:"";position:absolute;left:-.85vw;top:50%;width:1.4vw;height:1.4vw;background:var(--yellow);
+    border-left:var(--line) solid var(--ink);border-bottom:var(--line) solid var(--ink);transform:translateY(-50%) rotate(45deg)}
+  #bubble .tag{position:absolute;top:0;left:1.4vw;transform:translateY(-60%);font-family:var(--en);font-weight:700;letter-spacing:.12em;
+    background:var(--ink);color:var(--yellow);border-radius:999px;padding:.1em .8em;font-size:clamp(12px,1.3vw,32px)}
+  #tipText{word-break:keep-all;text-wrap:balance} /* 中文只在標點或空白處換行 */
+  @keyframes bubbleIn{from{transform:scale(.3) rotate(-8deg);opacity:0}}
+  @keyframes bubbleBob{0%,100%{transform:rotate(1.5deg)}50%{transform:rotate(-1deg) translateY(-1vh)}}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .opts div{display:flex;flex-direction:column;gap:4px}
+  .hint{font-size:13px;color:var(--ink2);line-height:1.6}
+  kbd{font-family:var(--en);border:2px solid var(--ink);border-radius:5px;padding:0 5px;background:#fff}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div class="topbar">
+    <div class="pill" id="label">NEXT UP</div>
+    <div class="at" id="at"></div>
+  </div>
+  <div id="title"></div>
+  <div id="mid">
+    <div id="timeCard"><div id="timeBig"></div></div>
+    <div id="nowBanner">就是現在！</div>
+    <div id="bubble"><span class="tag">TIPS</span><div id="tipText"></div></div>
+  </div>
+  <div id="countRow"><span id="sub">還有</span><span id="clock"></span></div>
+  <div id="doneSub" class="pill" style="display:none">SEE YOU NEXT JAM ★</div>
+</div>
+
+<div id="music">
+  <div class="mpill"><span class="eq"><i></i><i></i><i></i></span>NOW PLAYING</div>
+  <div id="mCover">🎵</div>
+  <div id="mInfo">
+    <div id="mTitle"></div>
+    <div id="mBarRow"><span id="mNow">0:00</span><div id="mBar"><div id="mFill"></div></div><span id="mAll">0:00</span></div>
+  </div>
+  <div id="mQueue"></div>
+  <div id="mEmpty">🎶 目前沒有歌囉～歡迎到 Slack 點歌串輸入 <b>點播 歌名</b> 點一首！</div>
+</div>
+
+<div id="tools">
+  <button class="btn" id="btnFs">⛶ 全螢幕 (F)</button>
+  <button class="btn" id="btnSet">⚙ 設定 (S)</button>
+</div>
+
+<aside id="panel">
+  <header><h2>倒數設定</h2><button class="btn" id="btnClose">關閉</button></header>
+  <div class="body">
+    <div class="hint">畫面會自動倒數到「最近一個還沒到」的時間點；時間到後顯示「就是現在！」一段時間，再自動切到下一個。設定會存在這台電腦的瀏覽器裡。</div>
+    <div id="rows" style="display:flex;flex-direction:column;gap:8px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="btnAdd">＋ 新增時間點</button>
+      <button class="btn" id="btnSort">依時間排序</button>
+      <button class="btn danger" id="btnReset">還原成會場時程</button>
+    </div>
+    <div class="opts">
+      <div><label>左上角標籤</label><input id="optLabel"></div>
+      <div><label>全部結束後顯示的文字</label><input id="optDone"></div>
+      <div><label>剩幾分鐘開始變黃提醒</label><input id="optWarn" type="number" min="0"></div>
+      <div><label>時間到後停留幾分鐘</label><input id="optHold" type="number" min="0" step="0.5"></div>
+    </div>
+    <div class="hint">快捷鍵：<kbd>F</kbd> 全螢幕　<kbd>S</kbd> 開關設定　<kbd>Esc</kbd> 關閉設定<br>滑鼠停 3 秒會自動隱藏按鈕與游標。</div>
+  </div>
+</aside>
+
+<script>
+const KEY = 'yile-gamejam-countdown-v1';
+const DEFAULTS = {
+  label: 'NEXT UP',
+  doneText: '感謝大家參與！',
+  warnMin: 5,
+  holdMin: 2,
+  items: [
+    { at: '2026-12-05T09:30', text: '開場＆公布主題' },
+    { at: '2026-12-05T14:00', text: '遊戲概念發表', showTip: true, tip: '簡單PPT口頭報告，不需要實際可以玩的遊戲' },
+    { at: '2026-12-05T19:00', text: 'Alpha 版發表 + Pizza Party' },
+    { at: '2026-12-05T22:00', text: '關門' },
+    { at: '2026-12-06T12:00', text: '提供作品形象圖' },
+    { at: '2026-12-06T16:00', text: '成果發表' },
+    { at: '2026-12-06T17:30', text: '活動結束' },
+  ],
+};
+let cfg = load();
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if(s && Array.isArray(s.items)){
+      // 舊版存檔沒有小提示欄位: 補上預設值
+      s.items.forEach(it => {
+        if(it.tip === undefined){
+          const def = DEFAULTS.items.find(d => d.text === it.text && d.tip);
+          it.tip = def ? def.tip : ''; it.showTip = !!def;
+        }
+      });
+      return {...DEFAULTS, ...s};
+    }
+  }catch(e){}
+  return structuredClone(DEFAULTS);
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(cfg)); lastKey = null; }
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const WEEK = '日一二三四五六';
+
+/* ---------- 找出目前要顯示的時間點 ---------- */
+function pick(now){
+  const list = cfg.items.filter(i => i.at && i.text.trim())
+    .map(i => ({...i, t: new Date(i.at).getTime()})).filter(i => !isNaN(i.t))
+    .sort((a,b) => a.t - b.t);
+  const hold = Math.max(0, +cfg.holdMin || 0) * 60000;
+  for(const it of list){
+    if(now < it.t) return { item: it, mode: 'count' };
+    if(now < it.t + hold) return { item: it, mode: 'now' };
+  }
+  return { item: null, mode: 'done' };
+}
+
+/* ---------- 文字塞滿寬度 ---------- */
+function fit(el, maxW, maxH){
+  el.style.fontSize = '100px';
+  const r = Math.min(maxW / el.scrollWidth, maxH / el.scrollHeight);
+  el.style.fontSize = Math.max(12, 100 * r) + 'px';
+}
+function setTitle(text){
+  const el = $('title'); el.innerHTML = '';
+  [...text].forEach((c, i) => {
+    const s = document.createElement('span');
+    if(c === ' '){ s.className = 'sp'; }
+    else { s.className = 'ch'; s.textContent = c; s.style.animationDelay = (i * 0.12) + 's'; }
+    el.appendChild(s);
+  });
+}
+
+/* ---------- 倒數數字 ---------- */
+let prevDigits = '';
+function renderClock(ms){
+  const total = Math.ceil(ms / 1000);
+  const h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), s = total % 60;
+  const str = h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  const el = $('clock');
+  if(str.length !== prevDigits.length){
+    el.innerHTML = [...str].map(c => c === ':' ? '<span class="c">:</span>' : '<span class="d"></span>').join('');
+    prevDigits = ' '.repeat(str.length);
+    layout();
+  }
+  const spans = el.children;
+  [...str].forEach((c, i) => {
+    if(c !== ':' && prevDigits[i] !== c){
+      const d = spans[i]; d.textContent = c;
+      d.classList.remove('pop'); void d.offsetWidth; d.classList.add('pop');
+    }
+  });
+  prevDigits = str;
+}
+
+/* ---------- 版面配置 ---------- */
+function layout(){
+  const W = innerWidth, H = $('stage').clientHeight;   // 下方有點播資訊列時, 只用上面剩下的高度
+  const state = document.body.classList;
+  if(state.contains('done')){
+    fit($('title'), W * 0.88, H * 0.38);
+    return;
+  }
+  fit($('title'), W * 0.9, H * 0.24);
+  const tip = state.contains('tip');
+  fit($('timeBig'), W * (tip ? 0.55 : 0.7), H * 0.36);
+  fit($('nowBanner'), W * (tip ? 0.58 : 0.8), H * 0.36);
+  if(tip){
+    // 對話框: 寬度上限 34vw, 字從大往下縮到高度塞得下
+    const bb = $('bubble'), tt = $('tipText');
+    bb.style.maxWidth = (W * 0.28) + 'px';
+    let fs = Math.min(64, Math.max(18, H * 0.045)); // 跟下方小倒數差不多大
+    tt.style.overflowWrap = '';
+    do{ tt.style.fontSize = fs + 'px'; fs *= 0.92; }
+    while((bb.offsetHeight > H * 0.38 || tt.scrollWidth > tt.clientWidth + 1) && fs > 14);
+    if(tt.scrollWidth > tt.clientWidth + 1) tt.style.overflowWrap = 'anywhere'; // 整段沒標點又太長時才硬斷
+  }
+}
+addEventListener('resize', layout);
+
+/* ---------- 主迴圈 ---------- */
+let lastKey = null, lastMode = null;
+function tick(){
+  const now = Date.now();
+  const { item, mode } = pick(now);
+  const key = mode + '|' + (item ? item.at + item.text + item.showTip + item.tip : '') + '|' + cfg.label;
+  const b = document.body.classList;
+
+  if(key !== lastKey){
+    lastKey = key;
+    b.remove('now','done','warn','hurry','tip');
+    if(item && item.showTip && (item.tip || '').trim()){
+      b.add('tip'); $('tipText').textContent = item.tip;
+      const bb = $('bubble'); bb.style.animation = 'none'; void bb.offsetWidth; bb.style.animation = '';
+    }
+    $('label').textContent = cfg.label || 'NEXT UP';
+    $('doneSub').style.display = mode === 'done' ? '' : 'none';
+    if(mode === 'done'){
+      b.add('done');
+      setTitle(cfg.doneText || '活動結束');
+    }else{
+      const d = new Date(item.t);
+      $('at').textContent = `${d.getMonth()+1}/${d.getDate()}（${WEEK[d.getDay()]}）`;
+      $('timeBig').innerHTML = `${pad(d.getHours())}<span class="c">:</span>${pad(d.getMinutes())}`;
+      setTitle(item.text);
+      if(mode === 'now'){ b.add('now'); $('label').textContent = '★ NOW ★'; if(lastMode === 'count') celebrate(); }
+      else { prevDigits = ''; }
+    }
+    lastMode = mode;
+    layout();
+    renderRows();
+  }
+  if(mode === 'count'){
+    const left = item.t - now;
+    renderClock(left);
+    b.toggle('hurry', left <= 60000);
+    b.toggle('warn', left > 60000 && left <= (+cfg.warnMin || 0) * 60000);
+  }
+}
+setInterval(tick, 200);
+
+/* ---------- 星星 ---------- */
+const STAR = c => `<svg viewBox="0 0 100 100"><path d="M50 8l12.4 26.2 28.6 3.6-21 19.8 5.4 28.4L50 72.2 24.6 86l5.4-28.4-21-19.8 28.6-3.6z" fill="none" stroke="${c}" stroke-width="7" stroke-linejoin="round"/></svg>`;
+[[6,22,7,'#2EC4B6',0],[88,16,6,'#FF6B4A',1.5],[92,70,8,'#2EC4B6',3],[4,78,6,'#FF6B4A',2],[50,88,4,'#FFD23F',1],[72,8,4,'#FFD23F',4]]
+.forEach(([x,y,s,c,d]) => {
+  const e = document.createElement('div'); e.className = 'star';
+  e.style.cssText = `left:${x}vw;top:${y}vh;width:${s}vw;height:${s}vw;animation-delay:-${d}s`;
+  e.innerHTML = STAR(c); document.body.appendChild(e);
+});
+function celebrate(){
+  const cols = ['#2EC4B6','#FF6B4A','#FFD23F','#2A1A5E'];
+  for(let i = 0; i < 40; i++){
+    const e = document.createElement('div'); e.className = 'burst';
+    const s = 2 + Math.random() * 3, a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 30;
+    e.style.cssText = `left:${50 - s/2}vw;top:50vh;width:${s}vw;height:${s}vw;--dx:${Math.cos(a)*r}vw;--dy:${Math.sin(a)*r}vh;--r:${Math.random()*720-360}deg`;
+    e.innerHTML = STAR(cols[i % 4]); document.body.appendChild(e);
+    setTimeout(() => e.remove(), 1700);
+  }
+}
+
+/* ---------- 設定面板 ---------- */
+function renderRows(){
+  if(!$('panel').classList.contains('open')) return;
+  if(document.activeElement && $('rows').contains(document.activeElement)) return;
+  const now = Date.now(), cur = pick(now).item;
+  $('rows').innerHTML = '';
+  cfg.items.forEach((it, i) => {
+    const row = document.createElement('div');
+    const t = new Date(it.at).getTime();
+    row.className = 'row' + (cur && cur.at === it.at && cur.text === it.text ? ' cur' : (t < now ? ' past' : ''));
+    row.innerHTML = `<input type="datetime-local" value="${it.at}"><input type="text" placeholder="要顯示的文字"><button class="btn danger" title="刪除">✕</button>`
+      + `<label class="tipline"><input type="checkbox">顯示小提示</label><input type="text" class="tip" placeholder="對話框文字">`;
+    const [dt, tx, del, tl, tip] = row.children;
+    const chk = tl.querySelector('input');
+    tx.value = it.text;
+    chk.checked = !!it.showTip; tip.value = it.tip || ''; tip.disabled = !it.showTip;
+    dt.onchange = () => { it.at = dt.value; save(); };
+    tx.oninput = () => { it.text = tx.value; save(); };
+    chk.onchange = () => { it.showTip = chk.checked; tip.disabled = !chk.checked; save(); };
+    tip.oninput = () => { it.tip = tip.value; save(); };
+    del.onclick = () => { cfg.items.splice(i, 1); save(); renderRows(true); };
+    $('rows').appendChild(row);
+  });
+}
+function openPanel(v){
+  $('panel').classList.toggle('open', v);
+  if(v){
+    $('optLabel').value = cfg.label; $('optDone').value = cfg.doneText;
+    $('optWarn').value = cfg.warnMin; $('optHold').value = cfg.holdMin;
+    renderRows();
+  }
+}
+$('optLabel').oninput = e => { cfg.label = e.target.value; save(); };
+$('optDone').oninput  = e => { cfg.doneText = e.target.value; save(); };
+$('optWarn').oninput  = e => { cfg.warnMin = +e.target.value; save(); };
+$('optHold').oninput  = e => { cfg.holdMin = +e.target.value; save(); };
+$('btnAdd').onclick = () => {
+  const d = new Date(Date.now() + 30 * 60000); d.setSeconds(0, 0);
+  const at = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  cfg.items.push({ at, text: '下一場報告', showTip: false, tip: '' }); save(); renderRows();
+};
+$('btnSort').onclick = () => { cfg.items.sort((a,b) => a.at.localeCompare(b.at)); save(); renderRows(); };
+$('btnReset').onclick = () => { cfg = structuredClone(DEFAULTS); save(); openPanel(true); };
+$('btnSet').onclick = () => openPanel(!$('panel').classList.contains('open'));
+$('btnClose').onclick = () => openPanel(false);
+
+function toggleFs(){
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen();
+}
+$('btnFs').onclick = toggleFs;
+addEventListener('keydown', e => {
+  if(e.target.tagName === 'INPUT') { if(e.key === 'Escape') e.target.blur(); return; }
+  if(e.key === 'f' || e.key === 'F') toggleFs();
+  else if(e.key === 's' || e.key === 'S') openPanel(!$('panel').classList.contains('open'));
+  else if(e.key === 'Escape') openPanel(false);
+});
+document.addEventListener('fullscreenchange', () => setTimeout(layout, 100));
+
+/* 滑鼠閒置隱藏 */
+let idleT;
+function wake(){ document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 3000); }
+addEventListener('mousemove', wake); wake();
+
+if(document.fonts) document.fonts.ready.then(layout);
+tick();
+
+/* ---------- 點播資訊列: 讀點播畫面小程式 (Slack 點播機) 的狀態, 連不到就整條隱藏 ---------- */
+(() => {
+  // 由點播畫面伺服器開啟 (http://127.0.0.1:埠號/countdown) 時讀同一台伺服器; 直接開本機檔案時讀預設埠 8770,
+  // 埠號改過的話可在網址加 ?state=http://127.0.0.1:埠號/state
+  const URL_STATE = new URLSearchParams(location.search).get('state')
+    || (location.protocol.startsWith('http') ? '/state' : 'http://127.0.0.1:8770/state');
+  const fmtT = s => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s/60)}:${pad(s%60)}`; };
+  const durS = t => { const p = String(t || '').split(':').map(Number); return !t || p.some(isNaN) ? 0 : p.reduce((a,b) => a*60 + b, 0); };
+  let st = null, off = 0, key = '';
+
+  function setMode(on, empty){
+    const b = document.body.classList, before = b.contains('music');
+    b.toggle('music', on);
+    b.toggle('music-empty', on && empty);
+    if (before !== on) layout();   // 資訊列出現或消失時, 倒數重新排版
+  }
+
+  async function poll(){
+    try{
+      const r = await fetch(URL_STATE, { cache: 'no-store' });
+      st = await r.json();
+      off = st.now - Date.now()/1000;
+    }catch(e){ st = null; }
+    const cur = st && st.current, q = (st && st.queue) || [];
+    setMode(!!st, !cur);
+    if (!cur) { key = ''; return; }
+    const k = cur.video_id + (st.current_started || '');
+    if (k !== key){
+      key = k;
+      $('mCover').innerHTML = `<img src="https://i.ytimg.com/vi/${cur.video_id}/hqdefault.jpg" alt="" onerror="this.parentNode.textContent='🎵'">`;
+      $('mTitle').innerHTML = '';
+      $('mTitle').append(cur.title + (cur.artist ? ' - ' + cur.artist : ''));
+      if (cur.requester){ const s = document.createElement('small'); s.textContent = `🎤 ${cur.requester} 點的`; $('mTitle').append(s); }
+      $('mAll').textContent = cur.duration || '--:--';
+    }
+    $('mQueue').textContent = q.length ? `待播 ${q.length} 首` : '後面還沒有歌';
+  }
+
+  function prog(){
+    const cur = st && st.current;
+    if (cur && st.current_started){
+      const total = durS(cur.duration), el = Date.now()/1000 + off - st.current_started;
+      $('mFill').style.width = (total ? Math.min(100, el / total * 100) : 0) + '%';
+      $('mNow').textContent = fmtT(total ? Math.min(el, total) : el);
+    }
+    requestAnimationFrame(prog);
+  }
+  poll(); setInterval(poll, 2000); prog();
+})();
+</script>
+</body>
+</html>

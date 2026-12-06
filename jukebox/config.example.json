@@ -1,0 +1,10 @@
+{
+  "channel_url": "貼上 Slack 網頁版的頻道網址, 例如 https://app.slack.com/client/T.../C...",
+  "thread_link": "",
+  "poll_seconds": 3,
+  "volume": 70,
+  "announce_next_song": false,
+  "viewer_port": 8770,
+  "mpv_path": "C:/Program Files/MPV Player/mpv.exe",
+  "ytdlp_path": "yt-dlp"
+}

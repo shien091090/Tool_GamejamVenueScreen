@@ -1,0 +1,11 @@
+# Slack 登入資料 (等於帳號憑證, 絕對不能上傳)
+jukebox/chrome-profile/
+
+# 個人設定與執行產物
+jukebox/config.json
+jukebox/state.json
+jukebox/state.tmp
+jukebox/cache/
+
+__pycache__/
+.pytest_cache/
