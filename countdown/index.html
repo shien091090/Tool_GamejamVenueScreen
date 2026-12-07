@@ -394,9 +394,10 @@ function celebrate(){
 }
 
 /* ---------- 設定面板 ---------- */
-function renderRows(){
+function renderRows(force){
   if(!$('panel').classList.contains('open')) return;
-  if(document.activeElement && $('rows').contains(document.activeElement)) return;
+  // 正在某個欄位打字時不要重畫 (會打斷輸入); 按刪除鈕時按鈕也有焦點, 所以刪除要強制重畫
+  if(!force && document.activeElement && $('rows').contains(document.activeElement)) return;
   const now = Date.now(), cur = pick(now).item;
   $('rows').innerHTML = '';
   cfg.items.forEach((it, i) => {
@@ -432,9 +433,9 @@ $('optHold').oninput  = e => { cfg.holdMin = +e.target.value; save(); };
 $('btnAdd').onclick = () => {
   const d = new Date(Date.now() + 30 * 60000); d.setSeconds(0, 0);
   const at = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  cfg.items.push({ at, text: '下一場報告', showTip: false, tip: '' }); save(); renderRows();
+  cfg.items.push({ at, text: '下一場報告', showTip: false, tip: '' }); save(); renderRows(true);
 };
-$('btnSort').onclick = () => { cfg.items.sort((a,b) => a.at.localeCompare(b.at)); save(); renderRows(); };
+$('btnSort').onclick = () => { cfg.items.sort((a,b) => a.at.localeCompare(b.at)); save(); renderRows(true); };
 $('btnReset').onclick = () => { cfg = structuredClone(DEFAULTS); save(); openPanel(true); };
 $('btnSet').onclick = () => openPanel(!$('panel').classList.contains('open'));
 $('btnClose').onclick = () => openPanel(false);
